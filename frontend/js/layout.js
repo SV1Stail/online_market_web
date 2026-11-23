@@ -1,0 +1,138 @@
+import { api, ApiError, errorDetail, humanError } from "./api.js";
+import { itemCount } from "./cart-client.js";
+import { clearStaff, readCart, readStaff } from "./storage.js";
+import { el } from "./dom.js";
+import { ROLE_LABEL, labelOf } from "./labels.js";
+
+let cartBadge = null;
+
+export function mountPage({ active, admin = false }) {
+  const prefix = admin ? "../" : "";
+  document.body.classList.add("page");
+
+  const skip = el("a", { class: "skip", href: "#content" }, ["К содержанию"]);
+  const header = el("header", { class: "site-header" }, [
+    el("div", { class: "header-inner" }, [
+      el("a", { class: "brand", href: `${prefix}index.html` }, [
+        el("img", { class: "brand-logo", src: `${prefix}assets/logo.jpg`, alt: "Гольфстрим", width: "72", height: "72" }),
+        el("span", { class: "brand-text" }, [
+          el("span", { class: "brand-name" }, ["Гольфстрим"]),
+          el("span", { class: "brand-place" }, ["Якутск · замороженная продукция"]),
+        ]),
+      ]),
+      el("nav", { class: "site-nav", "aria-label": "Разделы" }, [
+        navLink(`${prefix}index.html`, "Каталог", active === "catalog"),
+        cartLink(prefix, active === "cart"),
+        staffLink(prefix, active),
+      ]),
+    ]),
+  ]);
+
+  if (admin) {
+    header.append(el("div", { class: "admin-nav-wrap" }, [
+      el("nav", { class: "admin-nav", "aria-label": "Кабинет сотрудника" }, [
+        navLink("orders.html", "Заказы", active === "orders"),
+        navLink("products.html", "Товары", active === "products"),
+        navLink("categories.html", "Категории", active === "categories"),
+        el("button", { class: "text-button", type: "button", onClick: () => logout(prefix) }, ["Выйти"]),
+      ]),
+    ]));
+  }
+
+  const alert = el("div", { class: "banner error", role: "alert", hidden: true });
+  const status = el("div", { class: "banner", role: "status", hidden: true });
+  const main = el("main", { id: "content", class: "site-main" });
+  const footer = el("footer", { class: "site-footer" }, [
+    el("div", { class: "footer-inner" }, [
+      el("p", {}, ["Замороженная продукция. При оформлении можно выбрать самовывоз или доставку курьером."]),
+      el("p", {}, [
+        el("a", { href: "https://t.me/golfstreamykt", rel: "noopener noreferrer", target: "_blank" }, ["Канал Гольфстрим"]),
+      ]),
+    ]),
+  ]);
+
+  document.body.append(skip, header, alert, status, main, footer);
+  refreshCartBadge();
+  return {
+    main,
+    notify(message) {
+      showBanner(status, message);
+      if (message) showBanner(alert, "");
+    },
+    fail(message, detail) {
+      showBanner(alert, message, detail);
+      if (message) showBanner(status, "");
+    },
+  };
+}
+
+function navLink(href, text, current) {
+  return el("a", { href, ...(current ? { "aria-current": "page" } : {}) }, [text]);
+}
+
+function cartLink(prefix, current) {
+  cartBadge = el("span", { class: "cart-badge", hidden: true }, ["0"]);
+  return el("a", { href: `${prefix}cart.html`, ...(current ? { "aria-current": "page" } : {}) }, ["Корзина", cartBadge]);
+}
+
+function staffLink(prefix, active) {
+  const staff = readStaff();
+  if (!staff) return navLink(`${prefix}login.html`, "Вход", active === "login");
+  const role = (staff.user?.roles || []).map((item) => labelOf(ROLE_LABEL, item)).join(", ");
+  return el("a", { href: `${prefix}admin/orders.html`, ...(active === "orders" || active === "products" || active === "categories" ? { "aria-current": "page" } : {}) }, [
+    staff.user?.displayName || "Кабинет",
+    role ? el("span", { class: "nav-role" }, [role]) : null,
+  ]);
+}
+
+function showBanner(node, message, detail) {
+  node.replaceChildren();
+  if (!message) {
+    node.hidden = true;
+    return;
+  }
+  node.hidden = false;
+  node.append(document.createTextNode(message));
+  if (detail) node.append(el("span", { class: "banner-detail" }, [detail]));
+}
+
+export function setCartCount(count) {
+  if (!cartBadge) return;
+  const value = Number(count) || 0;
+  cartBadge.hidden = value <= 0;
+  cartBadge.textContent = String(value);
+}
+
+export async function refreshCartBadge() {
+  const stored = readCart();
+  if (!stored) {
+    setCartCount(0);
+    return;
+  }
+  try {
+    const payload = await api(`/api/v1/carts/${stored.id}:get`, {
+      method: "POST",
+      body: { cartId: stored.id, cartToken: stored.token },
+    });
+    setCartCount(itemCount(payload.cart));
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) setCartCount(0);
+  }
+}
+
+async function logout(prefix) {
+  const staff = readStaff();
+  try {
+    if (staff?.refreshToken) {
+      await api("/api/v1/admin/auth/logout", { method: "POST", body: { refreshToken: staff.refreshToken } });
+    }
+  } catch {
+    // Local session is cleared even if the server already forgot the token.
+  }
+  clearStaff();
+  window.location.assign(`${prefix}login.html`);
+}
+
+export function showProblem(shell, error, fallback) {
+  shell.fail(humanError(error, fallback), errorDetail(error));
+}
