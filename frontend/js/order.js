@@ -3,6 +3,8 @@ import { el, field } from "./dom.js";
 import { DELIVERY_LABEL, ORDER_STATUS_LABEL, labelOf } from "./labels.js";
 import { mountPage, showProblem } from "./layout.js";
 import { formatDate, formatMoney } from "./money.js";
+import { orderQuantityLabel } from "./order-limits.js";
+import { formatDeliveryDate } from "./delivery-days.js";
 import { orderToken, rememberOrder } from "./storage.js";
 
 const shell = mountPage({ active: "cart" });
@@ -61,9 +63,10 @@ function render(order) {
     el("p", { class: "price" }, [formatMoney(order.total)]),
     el("p", { class: "muted" }, [`Создан ${formatDate(order.createdAt)} · обновлён ${formatDate(order.updatedAt)}`]),
     el("h3", {}, ["Состав"]),
-    ...(order.items || []).map((item) => el("p", {}, [`${item.productName} × ${item.quantity} — ${formatMoney(item.lineTotal)}`])),
+    ...(order.items || []).map((item) => el("p", {}, [`${item.productName} × ${orderQuantityLabel(item)} — ${formatMoney(item.lineTotal)}`])),
     el("h3", {}, ["Получение"]),
     el("p", {}, [labelOf(DELIVERY_LABEL, delivery.method)]),
+    formatDeliveryDate(delivery.deliveryDate) ? el("p", {}, [`Доставка ${formatDeliveryDate(delivery.deliveryDate)}`]) : null,
     delivery.city || delivery.address ? el("p", {}, [[delivery.city, delivery.address].filter(Boolean).join(", ")]) : null,
     delivery.comment ? el("p", {}, [delivery.comment]) : null,
     el("h3", {}, ["Контакты"]),

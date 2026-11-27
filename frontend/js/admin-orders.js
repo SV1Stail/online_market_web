@@ -11,6 +11,9 @@ import { mountPage, showProblem } from "./layout.js";
 import { formatDate, formatMoney, minorToRublesInput, rublesToMinor } from "./money.js";
 import { readStaff } from "./storage.js";
 import { requireStaff } from "./staff.js";
+import { DELIVERY_DAY_FULL, deliveryDayFull, formatDeliveryDate, isDeliveryDayError } from "./delivery-days.js";
+import { mountMonthCalendar } from "./month-calendar.js";
+import { PHONE_INVALID, isPhone, isPhoneError } from "./phone.js";
 
 const STATUS_OPTIONS = Object.entries(ORDER_STATUS_LABEL);
 
@@ -84,7 +87,7 @@ function initOrders() {
       return;
     }
     table.replaceChildren(el("table", {}, [
-      el("thead", {}, [el("tr", {}, ["Номер", "Покупатель", "Статус", "Сумма", "Создан"].map((title) => el("th", {}, [title])))]),
+      el("thead", {}, [el("tr", {}, ["Номер", "Покупатель", "Статус", "Сумма", "Доставка", "Создан"].map((title) => el("th", {}, [title])))]),
       el("tbody", {}, orders.map((entry) => {
         const order = entry.order || {};
         return el("tr", {}, [
@@ -92,6 +95,7 @@ function initOrders() {
           el("td", {}, [order.customer?.fullName || "", el("div", { class: "muted" }, [order.customer?.phone || ""])]),
           el("td", {}, [labelOf(ORDER_STATUS_LABEL, order.status)]),
           el("td", {}, [formatMoney(order.total)]),
+          el("td", {}, [formatDeliveryDate(order.delivery?.deliveryDate) || "—"]),
           el("td", {}, [formatDate(order.createdAt)]),
         ]);
       })),
@@ -112,17 +116,18 @@ function initOrder() {
 
   async function load() {
     try {
-      const [orderPayload, eventsPayload] = await Promise.all([
+      const [orderPayload, eventsPayload, placesPayload] = await Promise.all([
         api(`/api/v1/admin/orders/${orderId}`, { auth: true }),
         api(`/api/v1/admin/orders/${orderId}/events`, { auth: true, query: { "page.pageSize": 50 } }),
+        api("/api/v1/delivery-places").catch(() => ({ places: [] })),
       ]);
-      render(orderPayload.order, eventsPayload.events || []);
+      render(orderPayload.order, eventsPayload.events || [], placesPayload.places || []);
     } catch (error) {
       showProblem(shell, error, "Заказ не найден.");
     }
   }
 
-  function render(entry, events) {
+  function render(entry, events, places) {
     const order = entry?.order || {};
     const terminal = isTerminalStatus(order.status);
     const version = String(order.version ?? "0");
@@ -135,14 +140,14 @@ function initOrder() {
         el("p", {}, [labelOf(ORDER_STATUS_LABEL, order.status), " · ", formatMoney(order.total)]),
         el("p", { class: "muted" }, [`Обновлён ${formatDate(order.updatedAt)}`]),
       ]),
-      detailsForm(entry, version, terminal, current),
+      detailsForm(entry, version, terminal, current, places),
       itemsPanel(order, version, terminal),
       statusPanel(order, version, terminal),
       eventsPanel(events),
     );
   }
 
-  function detailsForm(entry, version, terminal, current) {
+  function detailsForm(entry, version, terminal, current, places) {
     const order = entry.order || {};
     const customer = order.customer || {};
     const delivery = order.delivery || {};
@@ -150,25 +155,62 @@ function initOrder() {
     const fullName = el("input", { type: "text", maxlength: "255", value: customer.fullName || "", disabled: terminal });
     const phone = el("input", { type: "text", maxlength: "64", value: customer.phone || "", disabled: terminal });
     const email = el("input", { type: "email", maxlength: "320", value: customer.email || "", disabled: terminal });
-    const method = el("select", { disabled: terminal }, [
-      el("option", { value: "DELIVERY_METHOD_PICKUP", selected: delivery.method === "DELIVERY_METHOD_PICKUP" }, ["Самовывоз"]),
-      el("option", { value: "DELIVERY_METHOD_COURIER", selected: delivery.method === "DELIVERY_METHOD_COURIER" }, ["Доставка курьером"]),
-    ]);
-    const city = el("input", { type: "text", maxlength: "255", value: delivery.city || "", disabled: terminal });
+    const city = el("select", { disabled: terminal, required: !terminal });
+    const deliveryDate = el("input", { type: "hidden", value: delivery.deliveryDate || "" });
+    const calendarHost = el("div");
+    const known = new Set((places || []).map((place) => place.name));
+    if (delivery.city && !known.has(delivery.city)) city.append(el("option", { value: delivery.city }, [delivery.city]));
+    city.append(el("option", { value: "" }, ["Выберите город"]));
+    for (const place of places || []) city.append(el("option", { value: place.name }, [place.name]));
+    city.value = delivery.city || "";
+    const calendar = mountMonthCalendar(calendarHost, {
+      selectable: new Set(),
+      selected: delivery.deliveryDate || "",
+      readOnly: terminal,
+      onChange(value) { deliveryDate.value = value; },
+    });
+    const fillDates = async (selected) => {
+      deliveryDate.value = selected || "";
+      calendar.setSelected(selected || "");
+      if (!city.value) {
+        calendar.setSelectable(new Set());
+        return;
+      }
+      try {
+        const payload = await api("/api/v1/delivery-days", { query: { city: city.value } });
+        const selectable = new Set();
+        const titles = new Map();
+        for (const day of payload.days || []) {
+          const keepCurrent = day.date === delivery.deliveryDate;
+          if (deliveryDayFull(day) && !keepCurrent) titles.set(day.date, DELIVERY_DAY_FULL);
+          else selectable.add(day.date);
+        }
+        if (selected && !selectable.has(selected)) selectable.add(selected);
+        calendar.setSelectable(selectable, titles);
+        calendar.setSelected(selected || "");
+        deliveryDate.value = selected || "";
+      } catch (error) {
+        showProblem(shell, error, "Дни доставки не открылись.");
+      }
+    };
+    if (!terminal) city.addEventListener("change", () => fillDates(""));
+    fillDates(delivery.deliveryDate || "");
     const address = el("input", { type: "text", value: delivery.address || "", disabled: terminal });
     const deliveryComment = el("textarea", { maxlength: "4000", value: delivery.comment || "", disabled: terminal });
     const customerComment = el("textarea", { maxlength: "4000", value: order.customerComment || "", disabled: terminal });
     const internalComment = el("textarea", { maxlength: "4000", value: entry.internalComment || "", disabled: terminal });
     const assigned = el("input", { type: "checkbox", checked: entry.assignedAdminId && entry.assignedAdminId === current?.user?.id, disabled: terminal });
     return el("form", { class: "card form-grid", onSubmit: (event) => saveDetails(event, version, {
-      name, fullName, phone, email, method, city, address, deliveryComment, customerComment, internalComment, assigned, current,
+      name, fullName, phone, email, deliveryDate, city, address, deliveryComment, customerComment, internalComment, assigned, current,
     }) }, [
       el("h2", {}, ["Данные"]),
       field("Название", name),
       el("div", { class: "two" }, [field("Имя", fullName), field("Телефон", phone)]),
       field("Почта", email),
-      field("Получение", method),
-      el("div", { class: "two" }, [field("Город", city), field("Адрес", address)]),
+      el("p", {}, ["Доставка курьером"]),
+      field("Город", city),
+      el("div", { class: "field" }, [el("span", { class: "field-label" }, ["День доставки"]), calendarHost]),
+      field("Адрес", address),
       field("Комментарий к доставке", deliveryComment),
       field("Комментарий покупателя", customerComment),
       field("Внутренний комментарий", internalComment),
@@ -182,9 +224,16 @@ function initOrder() {
 
   async function saveDetails(event, version, controls) {
     event.preventDefault();
-    const deliveryMethod = controls.method.value;
-    if (deliveryMethod === "DELIVERY_METHOD_COURIER" && (!controls.city.value.trim() || !controls.address.value.trim())) {
-      shell.fail("Для курьера нужны город и адрес.");
+    if (!isPhone(controls.phone.value)) {
+      shell.fail(controls.phone.value.trim() ? PHONE_INVALID : "Укажите телефон.");
+      return;
+    }
+    if (!controls.deliveryDate.value) {
+      shell.fail("Укажите день доставки.");
+      return;
+    }
+    if (!controls.city.value.trim() || !controls.address.value.trim()) {
+      shell.fail("Нужны город и адрес доставки.");
       return;
     }
     try {
@@ -201,7 +250,8 @@ function initOrder() {
               email: controls.email.value.trim(),
             },
             delivery: {
-              method: deliveryMethod,
+              method: "DELIVERY_METHOD_COURIER",
+              deliveryDate: controls.deliveryDate.value,
               city: controls.city.value.trim(),
               address: controls.address.value.trim(),
               comment: controls.deliveryComment.value.trim(),
@@ -217,6 +267,14 @@ function initOrder() {
       shell.notify("Данные заказа сохранены.");
       load();
     } catch (error) {
+      if (isDeliveryDayError(error)) {
+        shell.fail(DELIVERY_DAY_FULL);
+        return;
+      }
+      if (isPhoneError(error)) {
+        shell.fail(PHONE_INVALID);
+        return;
+      }
       showProblem(shell, error, "Данные заказа не сохранились.");
       if (error?.status === 409) load();
     }

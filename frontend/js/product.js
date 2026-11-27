@@ -3,7 +3,7 @@ import { addProduct, itemCount } from "./cart-client.js";
 import { el, field } from "./dom.js";
 import { AVAILABILITY_LABEL, labelOf } from "./labels.js";
 import { mountPage, setCartCount, showProblem } from "./layout.js";
-import { formatMoney } from "./money.js";
+import { minimumSummary, priceLabel } from "./order-limits.js";
 
 const shell = mountPage({ active: "catalog" });
 const params = new URLSearchParams(window.location.search);
@@ -42,7 +42,8 @@ function render(product, categories) {
         el("a", { href: "index.html" }, ["← В каталог"]),
         el("div", { class: "placeholder" }, [el("img", { src: "assets/logo.jpg", alt: "" })]),
         el("h1", {}, [product.name || "Товар"]),
-        el("p", { class: "price" }, [formatMoney(product.price)]),
+        el("p", { class: "price" }, [priceLabel(product.price, product.unitOfMeasure)]),
+        minimumSummary(product) ? el("p", {}, [minimumSummary(product)]) : null,
         el("p", {}, [labelOf(AVAILABILITY_LABEL, product.availability)]),
         categoryNames.length ? el("p", { class: "muted" }, [categoryNames.join(" · ")]) : null,
         product.description ? el("p", {}, [product.description]) : null,

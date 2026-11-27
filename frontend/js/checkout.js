@@ -1,10 +1,18 @@
 import { api } from "./api.js";
 import { getOpenCart, itemCount } from "./cart-client.js";
 import { el, field } from "./dom.js";
-import { DELIVERY_LABEL, ORDER_STATUS_LABEL, labelOf } from "./labels.js";
+import { ORDER_STATUS_LABEL, labelOf } from "./labels.js";
 import { mountPage, setCartCount, showProblem } from "./layout.js";
 import { formatMoney } from "./money.js";
+import { belowOrderMinimum, lineProblems, orderMinimumWarning, orderQuantityLabel, priceLabel } from "./order-limits.js";
 import { checkoutKey, clearCart, clearCheckoutKey, readCart, rememberOrder } from "./storage.js";
+import { DELIVERY_DAY_FULL, deliveryDayFull, isDeliveryDayError } from "./delivery-days.js";
+import { mountMonthCalendar } from "./month-calendar.js";
+import { PHONE_INVALID, isPhone, isPhoneError } from "./phone.js";
+
+function isOrderMinimumError(error) {
+  return String(error?.message || "").includes("below the minimum");
+}
 
 const shell = mountPage({ active: "cart" });
 const root = el("div", { class: "stack" });
@@ -27,7 +35,17 @@ async function load() {
     if ((cart.items || []).some((item) => item.availability !== "PRODUCT_AVAILABILITY_AVAILABLE")) {
       shell.fail("В корзине есть товар, которого нет в наличии. Уберите его перед оформлением.");
     }
-    root.append(renderForm(cart));
+    if ((cart.items || []).some((item) => lineProblems(item).length > 0)) {
+      shell.fail("В корзине есть товар ниже минимума. Увеличьте количество или уберите позицию.");
+    }
+    let places = [];
+    try {
+      const payload = await api("/api/v1/delivery-places");
+      places = payload.places || [];
+    } catch {
+      places = [];
+    }
+    root.append(renderForm(cart, places));
   } catch (error) {
     showProblem(shell, error);
   }
@@ -37,45 +55,109 @@ function empty(message) {
   return el("div", { class: "empty" }, [el("p", {}, [message]), el("a", { class: "button", href: "cart.html" }, ["К корзине"])]);
 }
 
-function renderForm(cart) {
+function renderForm(cart, places) {
   const fullName = el("input", { type: "text", required: true, maxlength: "255", autocomplete: "name" });
   const phone = el("input", { type: "text", required: true, maxlength: "64", autocomplete: "tel" });
   const email = el("input", { type: "email", maxlength: "320", autocomplete: "email" });
-  const pickup = el("input", { type: "radio", name: "delivery", value: "DELIVERY_METHOD_PICKUP", checked: true });
-  const courier = el("input", { type: "radio", name: "delivery", value: "DELIVERY_METHOD_COURIER" });
-  const city = el("input", { type: "text", maxlength: "255", value: "Якутск" });
-  const address = el("input", { type: "text", maxlength: "2000", autocomplete: "street-address" });
+  const city = el("select", { required: true });
+  const deliveryDate = el("input", { type: "hidden" });
+  const calendarHost = el("div");
+  const dayNote = el("p", { class: "problem", hidden: true }, [DELIVERY_DAY_FULL]);
+  const address = el("input", { type: "text", required: true, maxlength: "2000", autocomplete: "street-address" });
   const deliveryComment = el("textarea", { maxlength: "4000" });
   const customerComment = el("textarea", { maxlength: "4000" });
-  const courierFields = el("div", { class: "form-grid", hidden: true }, [
-    field("Город", city),
-    field("Адрес", address),
-    field("Комментарий к доставке", deliveryComment),
-  ]);
-  const toggle = () => { courierFields.hidden = !courier.checked; };
-  pickup.addEventListener("change", toggle);
-  courier.addEventListener("change", toggle);
+  const controls = {
+    fullName, phone, email, deliveryDate, city, address, deliveryComment, customerComment, deliveryDays: [],
+  };
+  city.append(el("option", { value: "" }, ["Выберите город"]));
+  for (const place of places) city.append(el("option", { value: place.name }, [place.name]));
+  const preferred = places.find((place) => place.name.toLowerCase() === "якутск");
+  if (preferred) city.value = preferred.name;
+  else if (places.length === 1) city.value = places[0].name;
 
-  const form = el("form", { class: "split", onSubmit: (event) => submit(event, {
-    fullName, phone, email, courier, city, address, deliveryComment, customerComment,
-  }) }, [
+  const lineBlocked = (cart.items || []).some((item) => lineProblems(item).length > 0);
+  const belowMinimum = belowOrderMinimum(cart.total);
+  const button = el("button", { class: "button", type: "submit", disabled: true }, ["Подтвердить заказ"]);
+  const calendar = mountMonthCalendar(calendarHost, {
+    selectable: new Set(),
+    selected: "",
+    onChange(value) {
+      deliveryDate.value = value;
+      refreshDay();
+    },
+  });
+  const refreshDay = () => {
+    const day = controls.deliveryDays.find((item) => item.date === deliveryDate.value);
+    const full = deliveryDayFull(day);
+    const missing = !city.value || !deliveryDate.value;
+    const noDays = Boolean(city.value) && controls.deliveryDays.every((item) => deliveryDayFull(item));
+    dayNote.hidden = !full && !noDays;
+    dayNote.textContent = full ? DELIVERY_DAY_FULL : "В этот город пока нет дней доставки.";
+    button.disabled = lineBlocked || belowMinimum || full || missing || !places.length;
+  };
+  const loadDays = async () => {
+    controls.deliveryDays = [];
+    deliveryDate.value = "";
+    calendar.setSelected("");
+    if (!city.value) {
+      calendar.setSelectable(new Set());
+      refreshDay();
+      return;
+    }
+    try {
+      const payload = await api("/api/v1/delivery-days", { query: { city: city.value } });
+      controls.deliveryDays = payload.days || [];
+    } catch (error) {
+      showProblem(shell, error, "Дни доставки не открылись.");
+      controls.deliveryDays = [];
+    }
+    const selectable = new Set();
+    const titles = new Map();
+    for (const day of controls.deliveryDays) {
+      if (deliveryDayFull(day)) titles.set(day.date, DELIVERY_DAY_FULL);
+      else selectable.add(day.date);
+    }
+    calendar.setSelectable(selectable, titles);
+    refreshDay();
+  };
+  city.addEventListener("change", () => { loadDays(); });
+  loadDays();
+  const form = el("form", { class: "split", onSubmit: (event) => submit(event, controls) }, [
     el("div", { class: "card form-grid" }, [
       el("h2", {}, ["Контакты"]),
       field("Имя", fullName),
       field("Телефон", phone),
       field("Почта", email, "Необязательно"),
-      el("fieldset", { class: "form-grid" }, [
-        el("legend", { class: "field-label" }, ["Получение"]),
-        el("label", { class: "check" }, [pickup, DELIVERY_LABEL.DELIVERY_METHOD_PICKUP]),
-        el("label", { class: "check" }, [courier, DELIVERY_LABEL.DELIVERY_METHOD_COURIER]),
-      ]),
-      courierFields,
+      el("h2", {}, ["Доставка"]),
+      places.length ? null : el("p", { class: "problem" }, ["Города доставки пока не настроены."]),
+      field("Город", city),
+      el("div", { class: "field" }, [el("span", { class: "field-label" }, ["День доставки"]), calendarHost]),
+      dayNote,
+      field("Адрес", address),
+      field("Комментарий к доставке", deliveryComment, "Необязательно"),
       field("Комментарий к заказу", customerComment),
-      el("button", { class: "button", type: "submit" }, ["Подтвердить заказ"]),
+      el("div", { class: "order-submit" }, [
+        button,
+        el("div", { class: "order-notes" }, [
+          belowMinimum ? el("p", {}, [orderMinimumWarning()]) : null,
+          el("p", {}, ["Доставка с 12.00 до 17.00"]),
+          el("p", {}, ["Менеджер свяжется для подтверждения доставки в ближайшее время"]),
+        ]),
+      ]),
     ]),
     el("aside", { class: "card stack" }, [
       el("h2", {}, ["Ваш заказ"]),
-      ...(cart.items || []).map((item) => el("p", {}, [`${item.productName} × ${item.quantity}`, el("br"), formatMoney(item.lineTotal)])),
+      ...(cart.items || []).map((item) => {
+        const problems = lineProblems(item);
+        return el("p", { class: problems.length ? "below-minimum" : "" }, [
+          `${item.productName} × ${orderQuantityLabel(item)}`,
+          el("br"),
+          priceLabel(item.unitPrice, item.unitOfMeasure),
+          " · ",
+          formatMoney(item.lineTotal),
+          ...problems.map((problem) => el("div", { class: "problem" }, [problem])),
+        ]);
+      }),
       el("div", { class: "total-row" }, [el("span", {}, ["Итого"]), el("strong", {}, [formatMoney(cart.total)])]),
       el("p", { class: "muted" }, ["Итог посчитает магазин. Повторная отправка той же формы не создаст второй заказ."]),
     ]),
@@ -90,24 +172,41 @@ async function submit(event, controls) {
     shell.fail("Корзина не найдена.");
     return;
   }
-  const method = controls.courier.checked ? "DELIVERY_METHOD_COURIER" : "DELIVERY_METHOD_PICKUP";
   const customer = {
     fullName: controls.fullName.value.trim(),
     phone: controls.phone.value.trim(),
     email: controls.email.value.trim(),
   };
   const delivery = {
-    method,
-    city: method === "DELIVERY_METHOD_COURIER" ? controls.city.value.trim() : "",
-    address: method === "DELIVERY_METHOD_COURIER" ? controls.address.value.trim() : "",
+    method: "DELIVERY_METHOD_COURIER",
+    city: controls.city.value.trim(),
+    address: controls.address.value.trim(),
     comment: controls.deliveryComment.value.trim(),
+    deliveryDate: controls.deliveryDate.value,
   };
   if (!customer.fullName || !customer.phone) {
     shell.fail("Укажите имя и телефон.");
     return;
   }
-  if (method === "DELIVERY_METHOD_COURIER" && (!delivery.city || !delivery.address)) {
-    shell.fail("Для доставки курьером нужны город и адрес.");
+  if (!isPhone(customer.phone)) {
+    shell.fail(PHONE_INVALID);
+    return;
+  }
+  if (!delivery.city) {
+    shell.fail("Выберите город доставки.");
+    return;
+  }
+  if (!delivery.deliveryDate) {
+    shell.fail("Выберите день доставки.");
+    return;
+  }
+  const selectedDay = (controls.deliveryDays || []).find((day) => day.date === delivery.deliveryDate);
+  if (deliveryDayFull(selectedDay)) {
+    shell.fail(DELIVERY_DAY_FULL);
+    return;
+  }
+  if (!delivery.address) {
+    shell.fail("Напишите адрес доставки.");
     return;
   }
   const customerComment = controls.customerComment.value.trim();
@@ -119,6 +218,16 @@ async function submit(event, controls) {
     if (fresh.cart.status !== "CART_STATUS_OPEN" || !(fresh.cart.items || []).length) {
       shell.fail("Корзина пустая, истекла или уже оформлена.");
       button.disabled = false;
+      return;
+    }
+    if ((fresh.cart.items || []).some((item) => lineProblems(item).length > 0)) {
+      shell.fail("В корзине есть товар ниже минимума. Увеличьте количество или уберите позицию.");
+      button.disabled = false;
+      return;
+    }
+    if (belowOrderMinimum(fresh.cart.total)) {
+      shell.fail(orderMinimumWarning());
+      button.disabled = true;
       return;
     }
     const payload = await api("/api/v1/orders", {
@@ -136,8 +245,24 @@ async function submit(event, controls) {
     clearCart();
     clearCheckoutKey();
     setCartCount(0);
+    shell.fail("");
     renderSuccess(payload.order);
   } catch (error) {
+    if (isDeliveryDayError(error)) {
+      shell.fail(DELIVERY_DAY_FULL);
+      button.disabled = false;
+      return;
+    }
+    if (isOrderMinimumError(error)) {
+      shell.fail(orderMinimumWarning());
+      button.disabled = true;
+      return;
+    }
+    if (isPhoneError(error)) {
+      shell.fail(PHONE_INVALID);
+      button.disabled = false;
+      return;
+    }
     showProblem(shell, error, "Заказ не создан. Проверьте, что корзина открыта, в ней есть товары и все они в наличии.");
     button.disabled = false;
   }

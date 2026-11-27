@@ -3,7 +3,7 @@ import { addProduct, itemCount } from "./cart-client.js";
 import { el } from "./dom.js";
 import { AVAILABILITY_LABEL, labelOf } from "./labels.js";
 import { mountPage, setCartCount, showProblem } from "./layout.js";
-import { formatMoney } from "./money.js";
+import { minimumSummary, priceLabel } from "./order-limits.js";
 
 const shell = mountPage({ active: "catalog" });
 const state = {
@@ -27,7 +27,7 @@ shell.main.append(
     el("div", {}, [
       el("p", { class: "eyebrow" }, ["Якутск"]),
       el("h1", {}, ["Замороженная продукция"]),
-      el("p", { class: "lede" }, ["Гольфстрим собирает заказ из того, что сейчас есть в наличии. Самовывоз или доставка курьером выбираются при оформлении."]),
+      el("p", { class: "lede" }, ["Гольфстрим собирает заказ из того, что сейчас есть в наличии. Заказ привозит курьер."]),
     ]),
     el("img", { class: "hero-logo", src: "assets/logo.jpg", alt: "" }),
   ]),
@@ -125,7 +125,8 @@ function productCard(product) {
       el("div", { class: "placeholder" }, [el("img", { src: "assets/logo.jpg", alt: "" })]),
       el("div", { class: "product-body" }, [
         el("h2", {}, [product.name || "Товар"]),
-        el("p", { class: "price" }, [formatMoney(product.price)]),
+        el("p", { class: "price" }, [priceLabel(product.price, product.unitOfMeasure)]),
+        minimumSummary(product) ? el("p", { class: "muted" }, [minimumSummary(product)]) : null,
         availabilityBadge(product.availability),
       ]),
     ]),

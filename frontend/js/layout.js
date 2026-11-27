@@ -32,6 +32,7 @@ export function mountPage({ active, admin = false }) {
     header.append(el("div", { class: "admin-nav-wrap" }, [
       el("nav", { class: "admin-nav", "aria-label": "Кабинет сотрудника" }, [
         navLink("orders.html", "Заказы", active === "orders"),
+        navLink("deliveries.html", "Доставки", active === "deliveries"),
         navLink("products.html", "Товары", active === "products"),
         navLink("categories.html", "Категории", active === "categories"),
         el("button", { class: "text-button", type: "button", onClick: () => logout(prefix) }, ["Выйти"]),
@@ -44,7 +45,7 @@ export function mountPage({ active, admin = false }) {
   const main = el("main", { id: "content", class: "site-main" });
   const footer = el("footer", { class: "site-footer" }, [
     el("div", { class: "footer-inner" }, [
-      el("p", {}, ["Замороженная продукция. При оформлении можно выбрать самовывоз или доставку курьером."]),
+      el("p", {}, ["Замороженная продукция. Заказ привозит курьер."]),
       el("p", {}, [
         el("a", { href: "https://t.me/golfstreamykt", rel: "noopener noreferrer", target: "_blank" }, ["Канал Гольфстрим"]),
       ]),
@@ -79,7 +80,7 @@ function staffLink(prefix, active) {
   const staff = readStaff();
   if (!staff) return navLink(`${prefix}login.html`, "Вход", active === "login");
   const role = (staff.user?.roles || []).map((item) => labelOf(ROLE_LABEL, item)).join(", ");
-  return el("a", { href: `${prefix}admin/orders.html`, ...(active === "orders" || active === "products" || active === "categories" ? { "aria-current": "page" } : {}) }, [
+  return el("a", { href: `${prefix}admin/orders.html`, ...(active === "orders" || active === "deliveries" || active === "products" || active === "categories" ? { "aria-current": "page" } : {}) }, [
     staff.user?.displayName || "Кабинет",
     role ? el("span", { class: "nav-role" }, [role]) : null,
   ]);

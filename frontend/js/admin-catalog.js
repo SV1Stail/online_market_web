@@ -2,7 +2,8 @@ import { api } from "./api.js";
 import { el, field } from "./dom.js";
 import { AVAILABILITY_LABEL, labelOf } from "./labels.js";
 import { mountPage, showProblem } from "./layout.js";
-import { formatMoney, minorToRublesInput, rublesToMinor } from "./money.js";
+import { minorToRublesInput, rublesToMinor } from "./money.js";
+import { priceLabel } from "./order-limits.js";
 import { requireStaff } from "./staff.js";
 
 const staff = requireStaff();
@@ -74,7 +75,7 @@ function initProducts() {
       el("thead", {}, [el("tr", {}, ["Название", "Цена", "Состояние", ""].map((title) => el("th", {}, [title])))]),
       el("tbody", {}, rows.map((product) => el("tr", {}, [
         el("td", {}, [el("a", { href: `product.html?id=${encodeURIComponent(product.id)}` }, [product.name || "Без названия"])]),
-        el("td", {}, [formatMoney(product.price)]),
+        el("td", {}, [priceLabel(product.price, product.unitOfMeasure)]),
         el("td", {}, [labelOf(AVAILABILITY_LABEL, product.availability)]),
         el("td", {}, [product.availability === "PRODUCT_AVAILABILITY_ARCHIVED" ? "" : el("button", {
           class: "button secondary",
@@ -107,6 +108,9 @@ function initProduct() {
   const name = el("input", { type: "text", required: true, maxlength: "255" });
   const description = el("textarea", { maxlength: "10000" });
   const price = el("input", { type: "text", required: true, inputmode: "decimal" });
+  const unit = el("input", { type: "text", maxlength: "64" });
+  const minAmount = el("input", { type: "text", inputmode: "decimal" });
+  const minQuantity = el("input", { type: "number", min: "1", max: "10000", inputmode: "numeric" });
   const availability = el("select", {}, [
     option("PRODUCT_AVAILABILITY_AVAILABLE", "В наличии"),
     option("PRODUCT_AVAILABILITY_OUT_OF_STOCK", "Нет в наличии"),
@@ -118,6 +122,9 @@ function initProduct() {
     field("Название", name),
     field("Описание", description),
     field("Цена, ₽", price, "Например 1490 или 1490,50"),
+    field("Единица цены", unit, "Например шт, 10 штук или г. Пусто — без подписи."),
+    field("Минимум по сумме, ₽", minAmount, "Пусто — без минимума по сумме этой позиции."),
+    field("Минимум по количеству", minQuantity, "Пусто — без минимума по количеству. Можно задать оба минимума."),
     field("Состояние", availability),
     el("fieldset", { class: "form-grid" }, [el("legend", { class: "field-label" }, ["Категории"]), categoriesBox]),
     el("div", { class: "button-row" }, [
@@ -144,6 +151,9 @@ function initProduct() {
         name.value = product.name || "";
         description.value = product.description || "";
         price.value = minorToRublesInput(product.price?.minorUnits);
+        unit.value = product.unitOfMeasure || "";
+        minQuantity.value = product.minOrderQuantity ? String(product.minOrderQuantity) : "";
+        minAmount.value = product.minOrderAmount?.minorUnits ? minorToRublesInput(product.minOrderAmount.minorUnits) : "";
         availability.value = product.availability || "PRODUCT_AVAILABILITY_AVAILABLE";
         document.title = `${product.name} — товары`;
       }
@@ -175,6 +185,29 @@ function initProduct() {
       shell.fail(error.message);
       return;
     }
+    const unitOfMeasure = unit.value.trim();
+    if (new TextEncoder().encode(unitOfMeasure).length > 64) {
+      shell.fail("Подпись единицы не длиннее 64 байт.");
+      return;
+    }
+    let minOrderQuantity = 0;
+    if (minQuantity.value.trim() !== "") {
+      minOrderQuantity = Number(minQuantity.value);
+      if (!Number.isInteger(minOrderQuantity) || minOrderQuantity < 1 || minOrderQuantity > 10000) {
+        shell.fail("Минимум по количеству — целое число от 1 до 10 000 или пустое поле.");
+        return;
+      }
+    }
+    let minOrderAmount;
+    if (minAmount.value.trim() !== "") {
+      try {
+        const amountMinor = rublesToMinor(minAmount.value);
+        if (BigInt(amountMinor) > 0n) minOrderAmount = { minorUnits: amountMinor, currencyCode: "RUB" };
+      } catch (error) {
+        shell.fail(error.message);
+        return;
+      }
+    }
     const categoryIds = [...categoriesBox.querySelectorAll("input:checked")].map((input) => input.value);
     const patch = {
       name: name.value.trim(),
@@ -182,6 +215,9 @@ function initProduct() {
       price: { minorUnits, currencyCode: "RUB" },
       availability: availability.value,
       categoryIds,
+      unitOfMeasure,
+      minOrderQuantity,
+      minOrderAmount,
     };
     try {
       if (!productId) {
@@ -195,7 +231,7 @@ function initProduct() {
         body: {
           productId,
           patch,
-          updateMask: "name,description,price,availability,categoryIds",
+          updateMask: "name,description,price,availability,categoryIds,unitOfMeasure,minOrderQuantity,minOrderAmount",
           expectedVersion: version,
         },
       });

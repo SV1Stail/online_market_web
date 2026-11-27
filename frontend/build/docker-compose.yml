@@ -1,0 +1,26 @@
+name: online-market-web
+
+services:
+  web:
+    image: online-market-web:local
+    build:
+      context: ..
+      dockerfile: build/Dockerfile
+    environment:
+      GATEWAY_UPSTREAM: ${GATEWAY_UPSTREAM:-gateway:8080}
+      API_BASE: ${API_BASE:-}
+      MIN_ORDER_TOTAL_RUB: ${MIN_ORDER_TOTAL_RUB:-3000}
+    ports:
+      - "127.0.0.1:${WEB_PORT:-3000}:80"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks:
+      - local
+
+networks:
+  local:
+    external: true
+    name: online-market-local

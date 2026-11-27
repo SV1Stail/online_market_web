@@ -4,6 +4,7 @@ import { el } from "./dom.js";
 import { AVAILABILITY_LABEL, CART_STATUS_LABEL, labelOf } from "./labels.js";
 import { mountPage, setCartCount, showProblem } from "./layout.js";
 import { formatDate, formatMoney } from "./money.js";
+import { belowOrderMinimum, lineProblems, orderMinimumWarning, priceLabel } from "./order-limits.js";
 import { readCart, clearCart } from "./storage.js";
 
 const shell = mountPage({ active: "cart" });
@@ -57,13 +58,20 @@ function render(cart) {
   }
   const lines = el("div", {});
   for (const item of items) lines.append(renderLine(cart, item));
+  const lineBlocked = items.some((item) => lineProblems(item).length > 0);
+  const belowMinimum = belowOrderMinimum(cart.total);
+  const blocked = lineBlocked || belowMinimum;
   root.append(
     el("section", { class: "card" }, [lines]),
     el("section", { class: "card stack" }, [
       el("div", { class: "total-row" }, [el("span", {}, ["Итого"]), el("strong", {}, [formatMoney(cart.total)])]),
       el("p", { class: "muted" }, [`Корзина открыта до ${formatDate(cart.expiresAt)}. Сумма берётся из актуальных цен.`]),
-      el("div", { class: "button-row" }, [
-        el("a", { class: "button", href: "checkout.html" }, ["Оформить заказ"]),
+      lineBlocked ? el("p", { class: "problem" }, ["Заказ нельзя оформить, пока отмеченные позиции не дотянут до минимума."]) : null,
+      el("div", { class: "order-submit" }, [
+        blocked
+          ? el("button", { class: "button", type: "button", disabled: true }, ["Оформить заказ"])
+          : el("a", { class: "button", href: "checkout.html" }, ["Оформить заказ"]),
+        belowMinimum ? el("div", { class: "order-notes" }, [el("p", {}, [orderMinimumWarning()])]) : null,
         el("button", { class: "button secondary", type: "button", onClick: () => clear(cart) }, ["Очистить"]),
       ]),
     ]),
@@ -72,12 +80,14 @@ function render(cart) {
 
 function renderLine(cart, item) {
   const available = item.availability === "PRODUCT_AVAILABILITY_AVAILABLE";
+  const problems = lineProblems(item);
   const input = el("input", { class: "qty", type: "number", min: "1", max: "10000", value: String(item.quantity || 1) });
-  return el("div", { class: "line" }, [
+  return el("div", { class: problems.length ? "line below-minimum" : "line" }, [
     el("div", {}, [
       el("strong", {}, [item.productName || "Товар"]),
-      el("div", { class: "muted" }, [formatMoney(item.unitPrice)]),
+      el("div", { class: "muted" }, [priceLabel(item.unitPrice, item.unitOfMeasure)]),
       available ? null : el("div", { class: "badge warn" }, [labelOf(AVAILABILITY_LABEL, item.availability)]),
+      ...problems.map((problem) => el("div", { class: "problem" }, [problem])),
     ]),
     input,
     el("strong", {}, [formatMoney(item.lineTotal)]),

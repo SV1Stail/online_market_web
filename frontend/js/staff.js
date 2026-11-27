@@ -1,6 +1,6 @@
 import { readStaff } from "./storage.js";
 
-const ADMIN_PAGE = /^(orders|order|products|product|categories)\.html(\?[A-Za-z0-9_&=%.-]*)?$/;
+const ADMIN_PAGE = /^(orders|order|products|product|categories|deliveries)\.html(\?[A-Za-z0-9_&=%.-]*)?$/;
 
 export function requireStaff() {
   const staff = readStaff();
