@@ -31,6 +31,7 @@ function initProducts() {
       el("h1", {}, ["Товары"]),
       el("a", { class: "button", href: "product.html" }, ["Новый товар"]),
     ]),
+    catalogImportForm(shell, () => load(true)),
     el("form", { class: "toolbar", onSubmit: (event) => { event.preventDefault(); load(true); } }, [
       field("Поиск", query),
       field("Состояние", availability),
@@ -273,7 +274,7 @@ function initCategories() {
   let version = "0";
   const list = el("div", { class: "stack" });
 
-  shell.main.append(el("div", { class: "split" }, [
+  shell.main.append(catalogImportForm(shell, load), el("div", { class: "split" }, [
     el("section", { class: "card" }, [el("h1", {}, ["Категории"]), list]),
     el("form", { class: "card form-grid", onSubmit: save }, [
       el("h2", {}, ["Карточка"]),
@@ -391,6 +392,41 @@ function initCategories() {
       showProblem(shell, error, "Категорию нельзя удалить, пока в ней есть товары или вложенные категории.");
     }
   }
+}
+
+function catalogImportForm(shell, reload) {
+  const input = el("input", { type: "file", accept: ".yaml,.yml,text/yaml,application/yaml" });
+  return el("form", {
+    class: "toolbar",
+    onSubmit: async (event) => {
+      event.preventDefault();
+      const file = input.files && input.files[0];
+      if (!file) {
+        shell.fail("Выберите YAML-файл каталога.");
+        return;
+      }
+      if (file.size > 1024 * 1024) {
+        shell.fail("Файл каталога больше 1 МБ.");
+        return;
+      }
+      try {
+        const yaml = await file.text();
+        const payload = await api("/api/v1/admin/catalog:import", { method: "POST", auth: true, body: { yaml } });
+        const createdCategories = payload.createdCategories || 0;
+        const updatedCategories = payload.updatedCategories || 0;
+        const createdProducts = payload.createdProducts || 0;
+        const updatedProducts = payload.updatedProducts || 0;
+        shell.notify(`Категории: создано ${createdCategories}, обновлено ${updatedCategories}. Товары: создано ${createdProducts}, обновлено ${updatedProducts}.`);
+        input.value = "";
+        await reload();
+      } catch (error) {
+        showProblem(shell, error, "Каталог не загрузился.");
+      }
+    },
+  }, [
+    field("Файл каталога", input),
+    el("button", { class: "button secondary", type: "submit" }, ["Загрузить"]),
+  ]);
 }
 
 function option(value, text) {
