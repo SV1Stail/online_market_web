@@ -107,6 +107,12 @@ p { line-height: 1.5; }
 .banner-detail { display: block; margin-top: 0.3rem; font-size: 0.9rem; }
 
 .site-main { flex: 1; padding: 1.5rem 0 3rem; }
+.policy { max-width: 46rem; }
+.policy h2 { margin-top: 1.5rem; font-size: 1.35rem; }
+.policy h3 { margin: 1.1rem 0 0.4rem; font-size: 1.08rem; }
+.policy p { margin: 0.35rem 0 0.75rem; }
+.policy ul { margin: 0.2rem 0 0.85rem; padding-left: 1.2rem; }
+.policy li { margin: 0.28rem 0; line-height: 1.5; }
 .site-footer { border-top: 1px solid var(--line); background: white; }
 .footer-inner { padding: 1.2rem 0 1.6rem; color: var(--muted); display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
 .footer-inner p { margin: 0; }
@@ -239,6 +245,8 @@ input[type="text"], input[type="email"], input[type="password"], input[type="sea
 }
 textarea { min-height: 6rem; resize: vertical; }
 .check { display: flex; gap: 0.5rem; align-items: center; }
+.policy-consent { align-items: flex-start; line-height: 1.4; }
+.policy-consent input { margin-top: 0.2rem; flex: none; }
 .form-grid { display: grid; gap: 0.8rem; }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 0.8rem; }
 
@@ -262,6 +270,23 @@ tr:last-child td { border-bottom: 0; }
 .events { display: grid; gap: 0.7rem; }
 .event { padding-top: 0.7rem; border-top: 1px solid var(--line); }
 .event:first-child { border-top: 0; padding-top: 0; }
+
+.cookie-notice {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 20;
+  width: min(22rem, calc(100% - 2rem));
+  display: grid;
+  gap: 0.75rem;
+  padding: 0.9rem 1rem;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+.cookie-notice p { margin: 0; }
+.cookie-notice .button { justify-self: start; }
 
 :focus-visible { outline: 3px solid var(--blue-bright); outline-offset: 2px; }
 

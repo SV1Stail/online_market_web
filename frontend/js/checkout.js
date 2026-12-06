@@ -66,8 +66,9 @@ function renderForm(cart, places) {
   const address = el("input", { type: "text", required: true, maxlength: "2000", autocomplete: "street-address" });
   const deliveryComment = el("textarea", { maxlength: "4000" });
   const customerComment = el("textarea", { maxlength: "4000" });
+  const consent = el("input", { type: "checkbox", name: "privacyConsent" });
   const controls = {
-    fullName, phone, email, deliveryDate, city, address, deliveryComment, customerComment, deliveryDays: [],
+    fullName, phone, email, deliveryDate, city, address, deliveryComment, customerComment, consent, deliveryDays: [],
   };
   city.append(el("option", { value: "" }, ["Выберите город"]));
   for (const place of places) city.append(el("option", { value: place.name }, [place.name]));
@@ -93,8 +94,9 @@ function renderForm(cart, places) {
     const noDays = Boolean(city.value) && controls.deliveryDays.every((item) => deliveryDayFull(item));
     dayNote.hidden = !full && !noDays;
     dayNote.textContent = full ? DELIVERY_DAY_FULL : "В этот город пока нет дней доставки.";
-    button.disabled = lineBlocked || belowMinimum || full || missing || !places.length;
+    button.disabled = lineBlocked || belowMinimum || full || missing || !places.length || !consent.checked;
   };
+  consent.addEventListener("change", refreshDay);
   const loadDays = async () => {
     controls.deliveryDays = [];
     deliveryDate.value = "";
@@ -136,6 +138,16 @@ function renderForm(cart, places) {
       field("Адрес", address),
       field("Комментарий к доставке", deliveryComment, "Необязательно"),
       field("Комментарий к заказу", customerComment),
+      el("label", { class: "check policy-consent" }, [
+        consent,
+        el("span", {}, [
+          "Я соглашаюсь с ",
+          el("a", {
+            href: "privacy.html",
+            onClick: (event) => event.stopPropagation(),
+          }, ["политикой конфиденциальности"]),
+        ]),
+      ]),
       el("div", { class: "order-submit" }, [
         button,
         el("div", { class: "order-notes" }, [
@@ -209,6 +221,10 @@ async function submit(event, controls) {
     shell.fail("Напишите адрес доставки.");
     return;
   }
+  if (!controls.consent.checked) {
+    shell.fail("Подтвердите согласие с политикой конфиденциальности.");
+    return;
+  }
   const customerComment = controls.customerComment.value.trim();
   const fingerprint = JSON.stringify({ cartId: stored.id, customer, delivery, customerComment });
   const button = event.currentTarget.querySelector("button[type=submit]");
@@ -217,12 +233,12 @@ async function submit(event, controls) {
     const fresh = await getOpenCart();
     if (fresh.cart.status !== "CART_STATUS_OPEN" || !(fresh.cart.items || []).length) {
       shell.fail("Корзина пустая, истекла или уже оформлена.");
-      button.disabled = false;
+      button.disabled = !controls.consent.checked;
       return;
     }
     if ((fresh.cart.items || []).some((item) => lineProblems(item).length > 0)) {
       shell.fail("В корзине есть товар ниже минимума. Увеличьте количество или уберите позицию.");
-      button.disabled = false;
+      button.disabled = !controls.consent.checked;
       return;
     }
     if (belowOrderMinimum(fresh.cart.total)) {
@@ -250,7 +266,7 @@ async function submit(event, controls) {
   } catch (error) {
     if (isDeliveryDayError(error)) {
       shell.fail(DELIVERY_DAY_FULL);
-      button.disabled = false;
+      button.disabled = !controls.consent.checked;
       return;
     }
     if (isOrderMinimumError(error)) {
@@ -260,11 +276,11 @@ async function submit(event, controls) {
     }
     if (isPhoneError(error)) {
       shell.fail(PHONE_INVALID);
-      button.disabled = false;
+      button.disabled = !controls.consent.checked;
       return;
     }
     showProblem(shell, error, "Заказ не создан. Проверьте, что корзина открыта, в ней есть товары и все они в наличии.");
-    button.disabled = false;
+    button.disabled = !controls.consent.checked;
   }
 }
 

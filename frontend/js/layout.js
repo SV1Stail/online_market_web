@@ -1,6 +1,6 @@
 import { api, ApiError, errorDetail, humanError } from "./api.js";
 import { itemCount } from "./cart-client.js";
-import { clearStaff, readCart, readStaff } from "./storage.js";
+import { clearStaff, readCart, readCookieConsent, readStaff, writeCookieConsent } from "./storage.js";
 import { el } from "./dom.js";
 import { ROLE_LABEL, labelOf } from "./labels.js";
 
@@ -47,12 +47,16 @@ export function mountPage({ active, admin = false }) {
     el("div", { class: "footer-inner" }, [
       el("p", {}, ["Замороженная продукция. Заказ привозит курьер."]),
       el("p", {}, [
+        el("a", { href: `${prefix}privacy.html` }, ["Политика конфиденциальности"]),
+      ]),
+      el("p", {}, [
         el("a", { href: "https://t.me/golfstreamykt", rel: "noopener noreferrer", target: "_blank" }, ["Канал Гольфстрим"]),
       ]),
     ]),
   ]);
 
   document.body.append(skip, header, alert, status, main, footer);
+  mountCookieNotice(prefix);
   refreshCartBadge();
   return {
     main,
@@ -65,6 +69,26 @@ export function mountPage({ active, admin = false }) {
       if (message) showBanner(status, "");
     },
   };
+}
+
+function mountCookieNotice(prefix) {
+  if (readCookieConsent()) return;
+  const notice = el("div", { class: "cookie-notice", role: "dialog", "aria-label": "Файлы cookie" }, [
+    el("p", {}, [
+      "Сайт может использовать файлы cookie. Нажимая «Хорошо», вы соглашаетесь с их использованием. ",
+      el("a", { href: `${prefix}privacy.html` }, ["Политика конфиденциальности"]),
+      ".",
+    ]),
+    el("button", {
+      class: "button",
+      type: "button",
+      onClick: () => {
+        writeCookieConsent();
+        notice.remove();
+      },
+    }, ["Хорошо"]),
+  ]);
+  document.body.append(notice);
 }
 
 function navLink(href, text, current) {

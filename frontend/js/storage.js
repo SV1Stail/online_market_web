@@ -2,6 +2,7 @@ const CART_KEY = "golfstream.cart";
 const ORDERS_KEY = "golfstream.orders";
 const STAFF_KEY = "golfstream.staff";
 const ATTEMPT_KEY = "golfstream.checkoutAttempt";
+const COOKIE_KEY = "golfstream.cookieConsent";
 
 function readJSON(storage, key) {
   try {
@@ -66,4 +67,12 @@ export function checkoutKey(fingerprint) {
 
 export function clearCheckoutKey() {
   sessionStorage.removeItem(ATTEMPT_KEY);
+}
+
+export function readCookieConsent() {
+  return localStorage.getItem(COOKIE_KEY) === "accepted";
+}
+
+export function writeCookieConsent() {
+  localStorage.setItem(COOKIE_KEY, "accepted");
 }
