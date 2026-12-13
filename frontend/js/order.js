@@ -63,7 +63,10 @@ function render(order) {
     el("p", { class: "price" }, [formatMoney(order.total)]),
     el("p", { class: "muted" }, [`Создан ${formatDate(order.createdAt)} · обновлён ${formatDate(order.updatedAt)}`]),
     el("h3", {}, ["Состав"]),
-    ...(order.items || []).map((item) => el("p", {}, [`${item.productName} × ${orderQuantityLabel(item)} — ${formatMoney(item.lineTotal)}`])),
+    ...(order.items || []).map((item) => el("p", {}, [
+      `${item.productName} × ${orderQuantityLabel(item)} — `,
+      el("span", { class: "price" }, [formatMoney(item.lineTotal)]),
+    ])),
     el("h3", {}, ["Получение"]),
     el("p", {}, [labelOf(DELIVERY_LABEL, delivery.method)]),
     formatDeliveryDate(delivery.deliveryDate) ? el("p", {}, [`Доставка ${formatDeliveryDate(delivery.deliveryDate)}`]) : null,
