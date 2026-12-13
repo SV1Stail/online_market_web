@@ -81,21 +81,28 @@ function render(cart) {
 function renderLine(cart, item) {
   const available = item.availability === "PRODUCT_AVAILABILITY_AVAILABLE";
   const problems = lineProblems(item);
-  const input = el("input", { class: "qty", type: "number", min: "1", max: "10000", value: String(item.quantity || 1) });
+  const savedQuantity = String(item.quantity || 1);
+  const input = el("input", { class: "qty", type: "number", min: "1", max: "10000", value: savedQuantity });
+  const save = el("button", { class: "button secondary", type: "button", onClick: () => update(cart, item, input) }, ["Сохранить"]);
+  input.addEventListener("input", () => markSave(save, input.value !== savedQuantity));
   return el("div", { class: problems.length ? "line below-minimum" : "line" }, [
     el("div", {}, [
       el("strong", {}, [item.productName || "Товар"]),
-      el("div", { class: "muted" }, [priceLabel(item.unitPrice, item.unitOfMeasure)]),
+      el("div", { class: "price" }, [priceLabel(item.unitPrice, item.unitOfMeasure)]),
       available ? null : el("div", { class: "badge warn" }, [labelOf(AVAILABILITY_LABEL, item.availability)]),
       ...problems.map((problem) => el("div", { class: "problem" }, [problem])),
     ]),
     input,
-    el("strong", {}, [formatMoney(item.lineTotal)]),
+    el("strong", { class: "price" }, [formatMoney(item.lineTotal)]),
     el("div", { class: "button-row" }, [
-      el("button", { class: "button secondary", type: "button", onClick: () => update(cart, item, input) }, ["Сохранить"]),
+      save,
       el("button", { class: "button secondary", type: "button", onClick: () => remove(cart, item) }, ["Убрать"]),
     ]),
   ]);
+}
+
+function markSave(button, dirty) {
+  button.classList.toggle("secondary", !dirty);
 }
 
 async function update(cart, item, input) {

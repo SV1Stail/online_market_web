@@ -10,4 +10,4 @@ COPY assets /usr/share/nginx/html/assets
 COPY css /usr/share/nginx/html/css
 COPY js /usr/share/nginx/html/js
 COPY admin /usr/share/nginx/html/admin
-COPY index.html product.html cart.html checkout.html order.html login.html /usr/share/nginx/html/
+COPY index.html product.html cart.html checkout.html order.html login.html privacy.html /usr/share/nginx/html/

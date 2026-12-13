@@ -152,8 +152,9 @@ function renderForm(cart, places) {
         button,
         el("div", { class: "order-notes" }, [
           belowMinimum ? el("p", {}, [orderMinimumWarning()]) : null,
-          el("p", {}, ["Доставка с 12.00 до 17.00"]),
-          el("p", {}, ["Менеджер свяжется для подтверждения доставки в ближайшее время"]),
+          el("p", {}, ["Менеджер свяжется с Вами для подтверждения доставки в ближайшее время"]),
+          el("p", {}, ["Доставка пн-пт 12:00-17:00, сб 11:00-15:00, вс выходной."]),
+          el("p", {}, ["Оплата при получении наличными или картой. При оплате наличными скидка 3%"]),
         ]),
       ]),
     ]),
@@ -164,9 +165,9 @@ function renderForm(cart, places) {
         return el("p", { class: problems.length ? "below-minimum" : "" }, [
           `${item.productName} × ${orderQuantityLabel(item)}`,
           el("br"),
-          priceLabel(item.unitPrice, item.unitOfMeasure),
+          el("span", { class: "price" }, [priceLabel(item.unitPrice, item.unitOfMeasure)]),
           " · ",
-          formatMoney(item.lineTotal),
+          el("span", { class: "price" }, [formatMoney(item.lineTotal)]),
           ...problems.map((problem) => el("div", { class: "problem" }, [problem])),
         ]);
       }),

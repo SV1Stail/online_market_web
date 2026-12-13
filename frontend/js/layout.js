@@ -97,7 +97,35 @@ function navLink(href, text, current) {
 
 function cartLink(prefix, current) {
   cartBadge = el("span", { class: "cart-badge", hidden: true }, ["0"]);
-  return el("a", { href: `${prefix}cart.html`, ...(current ? { "aria-current": "page" } : {}) }, ["Корзина", cartBadge]);
+  return el("a", {
+    class: "cart-link",
+    href: `${prefix}cart.html`,
+    ...(current ? { "aria-current": "page" } : {}),
+  }, [cartIcon(), "Корзина", cartBadge]);
+}
+
+function cartIcon() {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("class", "cart-icon");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "2");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", "M6 6h15l-1.5 9h-12L5 3H2");
+  const leftWheel = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+  leftWheel.setAttribute("cx", "9");
+  leftWheel.setAttribute("cy", "20");
+  leftWheel.setAttribute("r", "1");
+  const rightWheel = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+  rightWheel.setAttribute("cx", "18");
+  rightWheel.setAttribute("cy", "20");
+  rightWheel.setAttribute("r", "1");
+  svg.append(path, leftWheel, rightWheel);
+  return svg;
 }
 
 function staffLink(prefix, active) {
